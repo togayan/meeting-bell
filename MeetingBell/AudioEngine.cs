@@ -16,7 +16,7 @@ class AudioEngine : IDisposable
 
     public bool IsRunning => _output != null;
 
-    // ベル音の WAV / MP3 のパス。null または存在しないときは仮のベル音を使う
+    // ベル音の WAV / MP3 のパス。null または存在しないときは内蔵のベル音を使う
     public string? BellFile { get; set; }
 
     public float MicGain
@@ -108,7 +108,7 @@ class AudioEngine : IDisposable
                 all.AddRange(buf.AsSpan(0, n).ToArray());
             return all.ToArray();
         }
-        return MakeBellTone(rate);
+        return BellTone.Make(rate);
     }
 
     private static ISampleProvider ToOutputFormat(ISampleProvider src, int rate)
@@ -122,22 +122,6 @@ class AudioEngine : IDisposable
         if (sp.WaveFormat.Channels == 1)
             sp = new MonoToStereoSampleProvider(sp);
         return new FixedFormat(sp, WaveFormat.CreateIeeeFloatWaveFormat(rate, 2));
-    }
-
-    // 仮のベル音（880Hz + 1760Hz、減衰、3秒）
-    private static float[] MakeBellTone(int rate)
-    {
-        int frames = rate * 3;
-        var data = new float[frames * 2];
-        for (int i = 0; i < frames; i++)
-        {
-            double t = (double)i / rate;
-            double env = Math.Exp(-t * 2.0);
-            float v = (float)(0.4 * env * (Math.Sin(2 * Math.PI * 880 * t) + 0.5 * Math.Sin(2 * Math.PI * 1760 * t)));
-            data[2 * i] = v;
-            data[2 * i + 1] = v;
-        }
-        return data;
     }
 }
 

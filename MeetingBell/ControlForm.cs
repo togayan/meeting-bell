@@ -25,7 +25,8 @@ class ControlForm : Form
     private readonly TrackBar _trkMic = new TrackBar { Minimum = 0, Maximum = 200, Value = 100, TickFrequency = 50, Width = 420 };
     private readonly TrackBar _trkBell = new TrackBar { Minimum = 0, Maximum = 200, Value = 100, TickFrequency = 50, Width = 420 };
     private readonly Button _btnBellFile = new Button { Text = "選ぶ…", Width = 90, Height = 32 };
-    private readonly Label _lblBellFile = new Label { AutoSize = true, Text = "仮のベル音", Padding = new Padding(8, 8, 0, 0) };
+    private readonly Button _btnBellDefault = new Button { Text = "内蔵の音に戻す", Width = 130, Height = 32 };
+    private readonly Label _lblBellFile = new Label { AutoSize = true, Text = "内蔵のベル音", Padding = new Padding(8, 8, 0, 0) };
     private readonly TextBox _txtObsPassword = new TextBox { UseSystemPasswordChar = true, Width = 220 };
     private readonly CheckBox _chkSavePw = new CheckBox { Text = "パスワードを保存する（この Windows ユーザーでのみ復号できます）", AutoSize = true, Checked = true };
     private readonly Button _btnObsStart = new Button { Text = "仮想カメラを開始", Width = 160, Height = 36 };
@@ -72,7 +73,7 @@ class ControlForm : Form
         AddRow("マイクの音量", _trkMic);
         AddRow("ベルの音量", _trkBell);
         var bellRow = new FlowLayoutPanel { AutoSize = true };
-        bellRow.Controls.AddRange(new Control[] { _btnBellFile, _lblBellFile });
+        bellRow.Controls.AddRange(new Control[] { _btnBellFile, _btnBellDefault, _lblBellFile });
         AddRow("ベル音（WAV/MP3）", bellRow);
         AddRow("OBS パスワード", _txtObsPassword);
         AddFull(_chkSavePw);
@@ -97,6 +98,7 @@ class ControlForm : Form
         _trkMic.ValueChanged += (s, e) => _audio.MicGain = _trkMic.Value / 100f;
         _trkBell.ValueChanged += (s, e) => _audio.BellGain = _trkBell.Value / 100f;
         _btnBellFile.Click += (s, e) => PickBellFile();
+        _btnBellDefault.Click += (s, e) => SetBellFile(null);
         _btnObsStart.Click += (s, e) => StartObsCam();
         _btnObsStop.Click += (s, e) => StopObsCam();
 
@@ -208,6 +210,7 @@ class ControlForm : Form
         _btnStop.Enabled = running;
         _btnReset.Enabled = _model.Clock.Elapsed > TimeSpan.Zero;
         _btnBell.Enabled = audioOn;
+        _btnBellDefault.Enabled = _audio.BellFile != null;
         _btnDisplay.Enabled = !displayOpen;
         _btnObsStart.Enabled = !_obsBusy && !_camOn;
         _btnObsStop.Enabled = !_obsBusy && _camOn;
@@ -275,10 +278,11 @@ class ControlForm : Form
             SetBellFile(dlg.FileName);
     }
 
-    private void SetBellFile(string path)
+    // null を渡すと内蔵のベル音に戻す
+    private void SetBellFile(string? path)
     {
         _audio.BellFile = path;
-        _lblBellFile.Text = Path.GetFileName(path);
+        _lblBellFile.Text = path == null ? "内蔵のベル音" : Path.GetFileName(path);
         if (_audio.IsRunning)
             ConnectAudio();
     }

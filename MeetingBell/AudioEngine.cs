@@ -10,14 +10,11 @@ class AudioEngine : IDisposable
     private MixingSampleProvider? _mixer;
     private VolumeSampleProvider? _micVolume;
     private int _rate;
-    private float[] _bell = Array.Empty<float>();
+    private float[][] _bells = Array.Empty<float[]>(); // [i] は i + 1 回打つベル音
     private float _micGain = 1f;
     private float _bellGain = 1f;
 
     public bool IsRunning => _output != null;
-
-    // ベル音の WAV / MP3 のパス。null または存在しないときは内蔵のベル音を使う
-    public string? BellFile { get; set; }
 
     public float MicGain
     {
@@ -44,7 +41,7 @@ class AudioEngine : IDisposable
         if (format.Channels != 2)
             throw new InvalidOperationException("出力先はステレオ（2ch）である必要があります。");
         _rate = format.SampleRate;
-        _bell = LoadBell(BellFile, _rate);
+        _bells = Enumerable.Range(1, BellTone.MaxStrikes).Select(n => BellTone.Make(_rate, n)).ToArray();
 
         _capture = new WasapiCapture(mic);
         var micBuffer = new BufferedWaveProvider(_capture.WaveFormat)
@@ -72,11 +69,12 @@ class AudioEngine : IDisposable
         _output.Play();
     }
 
-    public void PlayBell()
+    // strikes: 打つ回数（1 = チーン, 2 = チンチーン, 3 = チンチンチーン）
+    public void PlayBell(int strikes)
     {
         if (_mixer == null)
             return;
-        var source = new ArrayProvider(_bell, WaveFormat.CreateIeeeFloatWaveFormat(_rate, 2));
+        var source = new ArrayProvider(_bells[strikes - 1], WaveFormat.CreateIeeeFloatWaveFormat(_rate, 2));
         _mixer.AddMixerInput(new VolumeSampleProvider(source) { Volume = _bellGain });
     }
 
@@ -93,23 +91,6 @@ class AudioEngine : IDisposable
     }
 
     public void Dispose() => Stop();
-
-    // ベル音を、出力と同じ形式（ステレオ・float）のサンプル列にする
-    private static float[] LoadBell(string? path, int rate)
-    {
-        if (!string.IsNullOrEmpty(path) && File.Exists(path))
-        {
-            using var reader = new AudioFileReader(path);
-            ISampleProvider sp = ToOutputFormat(reader, rate);
-            var all = new List<float>();
-            var buf = new float[rate * 2];
-            int n;
-            while ((n = sp.Read(buf, 0, buf.Length)) > 0)
-                all.AddRange(buf.AsSpan(0, n).ToArray());
-            return all.ToArray();
-        }
-        return BellTone.Make(rate);
-    }
 
     private static ISampleProvider ToOutputFormat(ISampleProvider src, int rate)
     {

@@ -11,7 +11,6 @@ class AppSettings
     public string? OutId { get; set; }
     public int MicVolume { get; set; } = 100;
     public int BellVolume { get; set; } = 100;
-    public string? BellFile { get; set; }
     public bool SavePassword { get; set; } = true;
     public string? ObsPasswordProtected { get; set; }
 }

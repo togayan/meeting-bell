@@ -1,7 +1,10 @@
 // 内蔵のベル音。音源ファイルを使わず、減衰するサイン波を重ねて合成する
 static class BellTone
 {
-    private const double Seconds = 2.5;
+    public const int MaxStrikes = 3;
+
+    private const double StrikeSec = 2.5;    // 1回分の長さ
+    private const double IntervalSec = 0.4;  // 続けて打つときの間隔
     private const double BaseHz = 1270;
     private const double AttackSec = 0.002;
     private const double FadeOutSec = 0.3;
@@ -21,13 +24,31 @@ static class BellTone
         (9.700, 0.80, 15.0),
     };
 
-    // ステレオ（左右同じ）の float サンプル列を返す
-    public static float[] Make(int rate)
+    // strikes 回続けて打つ音を、ステレオ（左右同じ）の float サンプル列で返す
+    public static float[] Make(int rate, int strikes)
     {
-        int frames = (int)(rate * Seconds);
+        double[] one = MakeStrike(rate);
+        int interval = (int)(rate * IntervalSec);
+        int frames = one.Length + interval * (strikes - 1);
+
+        // 前の余韻を残したまま、間隔をずらして重ねる
         var mono = new double[frames];
-        double max = 0;
+        for (int s = 0; s < strikes; s++)
+            for (int i = 0; i < one.Length; i++)
+                mono[s * interval + i] += one[i];
+        double max = mono.Max(v => Math.Abs(v));
+
+        var data = new float[frames * 2];
         for (int i = 0; i < frames; i++)
+            data[2 * i] = data[2 * i + 1] = (float)(mono[i] / max * Peak);
+        return data;
+    }
+
+    // 1回分の波形（音量は未調整）
+    private static double[] MakeStrike(int rate)
+    {
+        var wave = new double[(int)(rate * StrikeSec)];
+        for (int i = 0; i < wave.Length; i++)
         {
             double t = (double)i / rate;
             double v = 0;
@@ -38,14 +59,8 @@ static class BellTone
                     v += amp * Math.Exp(-t * decay) * Math.Sin(2 * Math.PI * hz * t);
             }
             // 出だしと終わりのプチノイズを防ぐ
-            v *= Math.Min(1, t / AttackSec) * Math.Min(1, (Seconds - t) / FadeOutSec);
-            mono[i] = v;
-            max = Math.Max(max, Math.Abs(v));
+            wave[i] = v * Math.Min(1, t / AttackSec) * Math.Min(1, (StrikeSec - t) / FadeOutSec);
         }
-
-        var data = new float[frames * 2];
-        for (int i = 0; i < frames; i++)
-            data[2 * i] = data[2 * i + 1] = (float)(mono[i] / max * Peak);
-        return data;
+        return wave;
     }
 }

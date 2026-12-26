@@ -24,9 +24,9 @@ class ControlForm : Form
     private readonly NumericUpDown _numQa = new NumericUpDown { Minimum = 0, Maximum = 300, Value = 5, Width = 100 };
     private readonly TrackBar _trkMic = new TrackBar { Minimum = 0, Maximum = 200, Value = 100, TickFrequency = 50, Width = 420 };
     private readonly TrackBar _trkBell = new TrackBar { Minimum = 0, Maximum = 200, Value = 100, TickFrequency = 50, Width = 420 };
-    private readonly Button _btnBellFile = new Button { Text = "選ぶ…", Width = 90, Height = 32 };
-    private readonly Button _btnBellDefault = new Button { Text = "内蔵の音に戻す", Width = 130, Height = 32 };
-    private readonly Label _lblBellFile = new Label { AutoSize = true, Text = "内蔵のベル音", Padding = new Padding(8, 8, 0, 0) };
+    // ベルの名前。並び順は TimerModel.BellAt と同じで、i 番目は i + 1 回打つ
+    private static readonly string[] BellNames = { "予鈴", "本鈴", "終了" };
+    private readonly Button[] _btnBells = BellNames.Select(n => new Button { Text = n, Width = 90, Height = 36 }).ToArray();
     private readonly TextBox _txtObsPassword = new TextBox { UseSystemPasswordChar = true, Width = 220 };
     private readonly CheckBox _chkSavePw = new CheckBox { Text = "パスワードを保存する（この Windows ユーザーでのみ復号できます）", AutoSize = true, Checked = true };
     private readonly Button _btnObsStart = new Button { Text = "仮想カメラを開始", Width = 160, Height = 36 };
@@ -35,7 +35,6 @@ class ControlForm : Form
     private readonly Button _btnStart = new Button { Text = "開始", Width = 110, Height = 42 };
     private readonly Button _btnStop = new Button { Text = "停止", Width = 110, Height = 42 };
     private readonly Button _btnReset = new Button { Text = "0に戻す", Width = 110, Height = 42 };
-    private readonly Button _btnBell = new Button { Text = "ベルを鳴らす", Width = 140, Height = 42 };
     private readonly Button _btnDisplay = new Button { Text = "表示画面を開く", Width = 160, Height = 42 };
     private readonly Label _lblStatus = new Label { AutoSize = true, Font = new Font("Yu Gothic UI", 32, FontStyle.Bold) };
     private readonly Label _lblInfo = new Label { AutoSize = true };
@@ -73,8 +72,8 @@ class ControlForm : Form
         AddRow("マイクの音量", _trkMic);
         AddRow("ベルの音量", _trkBell);
         var bellRow = new FlowLayoutPanel { AutoSize = true };
-        bellRow.Controls.AddRange(new Control[] { _btnBellFile, _btnBellDefault, _lblBellFile });
-        AddRow("ベル音（WAV/MP3）", bellRow);
+        bellRow.Controls.AddRange(_btnBells);
+        AddRow("ベルを鳴らす", bellRow);
         AddRow("OBS パスワード", _txtObsPassword);
         AddFull(_chkSavePw);
         var obsRow = new FlowLayoutPanel { AutoSize = true };
@@ -83,7 +82,7 @@ class ControlForm : Form
         AddFull(_lblObs);
 
         var buttons = new FlowLayoutPanel { AutoSize = true, WrapContents = true };
-        buttons.Controls.AddRange(new Control[] { _btnStart, _btnStop, _btnReset, _btnBell, _btnDisplay });
+        buttons.Controls.AddRange(new Control[] { _btnStart, _btnStop, _btnReset, _btnDisplay });
         AddFull(buttons);
         AddFull(_lblStatus);
         AddFull(_lblInfo);
@@ -97,8 +96,6 @@ class ControlForm : Form
         _numQa.ValueChanged += (s, e) => UpdateModel();
         _trkMic.ValueChanged += (s, e) => _audio.MicGain = _trkMic.Value / 100f;
         _trkBell.ValueChanged += (s, e) => _audio.BellGain = _trkBell.Value / 100f;
-        _btnBellFile.Click += (s, e) => PickBellFile();
-        _btnBellDefault.Click += (s, e) => SetBellFile(null);
         _btnObsStart.Click += (s, e) => StartObsCam();
         _btnObsStop.Click += (s, e) => StopObsCam();
 
@@ -110,11 +107,11 @@ class ControlForm : Form
             ResetBells();
             UpdateButtons();
         };
-        _btnBell.Click += (s, e) =>
+        for (int i = 0; i < _btnBells.Length; i++)
         {
-            _audio.PlayBell();
-            _lblInfo.Text = "ベルを鳴らしました。";
-        };
+            int index = i;
+            _btnBells[i].Click += (s, e) => RingBell(index);
+        }
         _btnDisplay.Click += (s, e) =>
         {
             if (_display == null || _display.IsDisposed)
@@ -164,15 +161,6 @@ class ControlForm : Form
         SelectById(_cmbMic, _settings.MicId);
         SelectById(_cmbOut, _settings.OutId);
 
-        if (!string.IsNullOrEmpty(_settings.BellFile) && File.Exists(_settings.BellFile))
-            SetBellFile(_settings.BellFile);
-        else
-        {
-            string defaultBell = Path.Combine(AppContext.BaseDirectory, "bell.wav");
-            if (File.Exists(defaultBell))
-                SetBellFile(defaultBell);
-        }
-
         _audio.MicGain = _trkMic.Value / 100f;
         _audio.BellGain = _trkBell.Value / 100f;
         UpdateModel();
@@ -186,7 +174,6 @@ class ControlForm : Form
         _settings.OutId = (_cmbOut.SelectedItem as DeviceItem)?.Device.ID;
         _settings.MicVolume = _trkMic.Value;
         _settings.BellVolume = _trkBell.Value;
-        _settings.BellFile = _audio.BellFile;
         _settings.SavePassword = _chkSavePw.Checked;
         _settings.ObsPasswordProtected = _chkSavePw.Checked ? SettingsStore.Protect(_txtObsPassword.Text) : null;
         try
@@ -209,8 +196,8 @@ class ControlForm : Form
         _btnStart.Enabled = !running;
         _btnStop.Enabled = running;
         _btnReset.Enabled = _model.Clock.Elapsed > TimeSpan.Zero;
-        _btnBell.Enabled = audioOn;
-        _btnBellDefault.Enabled = _audio.BellFile != null;
+        foreach (var b in _btnBells)
+            b.Enabled = audioOn;
         _btnDisplay.Enabled = !displayOpen;
         _btnObsStart.Enabled = !_obsBusy && !_camOn;
         _btnObsStop.Enabled = !_obsBusy && _camOn;
@@ -271,20 +258,10 @@ class ControlForm : Form
         UpdateButtons();
     }
 
-    private void PickBellFile()
+    private void RingBell(int index)
     {
-        using var dlg = new OpenFileDialog { Filter = "音声ファイル (*.wav;*.mp3)|*.wav;*.mp3", Title = "ベル音を選ぶ" };
-        if (dlg.ShowDialog(this) == DialogResult.OK)
-            SetBellFile(dlg.FileName);
-    }
-
-    // null を渡すと内蔵のベル音に戻す
-    private void SetBellFile(string? path)
-    {
-        _audio.BellFile = path;
-        _lblBellFile.Text = path == null ? "内蔵のベル音" : Path.GetFileName(path);
-        if (_audio.IsRunning)
-            ConnectAudio();
+        _audio.PlayBell(index + 1);
+        _lblInfo.Text = $"{BellNames[index]}のベルを鳴らしました。";
     }
 
     private void LoadDevices()
@@ -346,26 +323,31 @@ class ControlForm : Form
     {
         _model.PresentSec = (int)_numPresent.Value * 60;
         _model.EndSec = ((int)_numPresent.Value + (int)_numQa.Value) * 60;
+        ResetBells();
     }
 
+    // 今の経過時間より前のベルは「鳴らし済み」、これから来るベルは「未」にする
     private void ResetBells()
     {
+        double elapsed = _model.Clock.Elapsed.TotalSeconds;
         for (int i = 0; i < _fired.Length; i++)
-            _fired[i] = _model.BellAt(i) < 0; // 発表が1分未満のときは1分前のベルを鳴らさない
+            _fired[i] = _model.BellAt(i) < elapsed; // 発表が1分未満なら、予鈴は負の時刻なので鳴らない
     }
 
     private void OnTick()
     {
         double elapsed = _model.Clock.Elapsed.TotalSeconds;
+        int due = -1;
         for (int i = 0; i < _fired.Length; i++)
         {
-            if (!_fired[i] && elapsed >= _model.BellAt(i))
+            if (_model.Clock.IsRunning && !_fired[i] && elapsed >= _model.BellAt(i))
             {
                 _fired[i] = true;
-                _audio.PlayBell();
-                _lblInfo.Text = $"ベル {i + 1}/3 を鳴らしました。";
+                due = i; // 同時刻のベル（質疑応答が0分のとき等）は、重ならないよう最後の1つだけ鳴らす
             }
         }
+        if (due >= 0)
+            RingBell(due);
 
         var (phase, remain) = TimerStatus.Get(_model);
         _lblStatus.Text = $"{phase}  残り {TimerStatus.Format(remain)}";
